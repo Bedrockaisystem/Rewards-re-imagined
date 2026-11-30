@@ -1,0 +1,45 @@
+-- Run as one statement; always rolls back. Expected: every flag true.
+do $$
+declare r text := ''; u uuid := gen_random_uuid(); e1 uuid; e2 uuid; e3 uuid; t1 uuid; t2 uuid; n int; ub bigint; pb bigint; vb bigint; a uuid; b uuid;
+begin
+  insert into public.earnings(user_id, provider, provider_ref, status, reason_code, amount_cents) values (u,'mock','r1','pending','awaiting_provider',1000) returning id into e1;
+  t1 := public.confirm_earning(e1, 1500);
+  select balance_cents into ub from public.account_balances where account_id = public.get_or_create_account('user', u);
+  select balance_cents into pb from public.account_balances where account_id = public.get_or_create_account('platform_revenue');
+  select balance_cents into vb from public.account_balances where account_id = public.get_or_create_account('provider_clearing');
+  r := r || 'split=' || (ub = 850 and pb = 150 and vb = -1000) || '; ';
+  r := r || 'confirm_twice_noop=' || (public.confirm_earning(e1, 1500) is null) || '; ';
+  t2 := public.reverse_earning(e1, 'reversed_fraud_check');
+  select balance_cents into ub from public.account_balances where account_id = public.get_or_create_account('user', u);
+  r := r || 'reverse_zeroes=' || (ub = 0 and t2 is not null) || '; ';
+  r := r || 'reverse_twice_noop=' || (public.reverse_earning(e1, 'reversed_by_provider') is null) || '; ';
+  select count(*) into n from public.entries e join public.transactions t on t.id = e.transaction_id where t.idempotency_key like '%' || e1::text;
+  r := r || 'entries_total_6=' || (n = 6) || '; ';
+  insert into public.earnings(user_id, provider, provider_ref, status, reason_code, amount_cents) values (u,'mock','r2','pending','awaiting_provider',700) returning id into e2;
+  r := r || 'reverse_pending_books_nothing=' || (public.reverse_earning(e2, 'reversed_by_provider') is null) || '; ';
+  r := r || 'late_confirm_noop=' || (public.confirm_earning(e2, 1500) is null) || '; ';
+  insert into public.earnings(user_id, provider, provider_ref, status, reason_code, amount_cents) values (u,'mock','r3','pending','awaiting_provider',333) returning id into e3;
+  perform public.confirm_earning(e3, 3333);
+  update public.earnings set status = 'paid' where id = e3;
+  select balance_cents into ub from public.account_balances where account_id = public.get_or_create_account('user', u);
+  r := r || 'rounding_user_gets_remainder=' || (ub = 333 - ((333*3333)/10000)) || '; ';
+  perform public.reverse_earning(e3, 'reversed_by_provider');
+  select balance_cents into ub from public.account_balances where account_id = public.get_or_create_account('user', u);
+  r := r || 'paid_then_reversed_zero=' || (ub = 0) || '; ';
+  a := public.get_or_create_account('user', u); b := public.get_or_create_account('platform_revenue');
+  t1 := public.post_transaction('ord', 'x', jsonb_build_array(jsonb_build_object('account_id', a, 'amount_cents', 5), jsonb_build_object('account_id', b, 'amount_cents', -5)));
+  t2 := public.post_transaction('ord', 'x', jsonb_build_array(jsonb_build_object('account_id', b, 'amount_cents', -5), jsonb_build_object('account_id', a, 'amount_cents', 5)));
+  r := r || 'order_insensitive_replay=' || (t1 = t2) || '; ';
+  begin set local role service_role; insert into public.transactions(idempotency_key, kind, entries_hash) values ('forged','x','h'); r := r || 'direct_insert_blocked=false; ';
+  exception when others then r := r || 'direct_insert_blocked=true; '; end;
+  reset role;
+  begin set local role service_role; insert into public.accounts(kind) values ('platform_budget'); r := r || 'direct_account_blocked=false; ';
+  exception when others then r := r || 'direct_account_blocked=true; '; end;
+  reset role;
+  begin set local role service_role; perform public.post_transaction('svc', 'x', jsonb_build_array(jsonb_build_object('account_id', a, 'amount_cents', 1), jsonb_build_object('account_id', b, 'amount_cents', -1))); r := r || 'service_role_can_post=true; ';
+  exception when others then r := r || 'service_role_can_post=false; '; end;
+  reset role;
+  select count(*) into n from public.entries e where (select sum(amount_cents) from public.entries x where x.transaction_id = e.transaction_id) <> 0;
+  r := r || 'all_balanced=' || (n = 0) || '; ';
+  raise exception 'RESULT: %', r;
+end $$;
