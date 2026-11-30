@@ -5,6 +5,8 @@ import { configured, rest, SESSION_COOKIE, userFromToken } from "../../lib/supab
 import { runway } from "../../lib/goals/goal";
 import { buildSession } from "../../lib/surveys/session";
 import { mockProvider } from "../../lib/surveys/mock";
+import { randomUUID } from "node:crypto";
+import { holdHours, minPayoutCents } from "../../lib/payouts/policy";
 import { REASON_TEXT, type ReasonCode } from "../../lib/ledger";
 
 export const metadata: Metadata = { title: "Your goal", robots: { index: false } };
@@ -14,7 +16,7 @@ const money = (c: number) => `${c < 0 ? "-" : ""}$${(Math.abs(c) / 100).toFixed(
 const STATUS = { pending: "Pending", confirmed: "Confirmed", paid: "Paid", reversed: "Reversed" } as const;
 type Earning = { id: string; provider_ref: string; amount_cents: number; status: keyof typeof STATUS; reason_code: string };
 
-export default async function AppHome({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+export default async function AppHome({ searchParams }: { searchParams: Promise<{ m?: string; payout?: string }> }) {
   if (!configured()) return <main style={{ padding: 32 }}><p>Sign-in is not set up yet.</p></main>;
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const user = token ? await userFromToken(token) : null;
@@ -33,7 +35,20 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
     balance = Number(b?.[0]?.balance_cents ?? 0);
   }
 
-  const minutes = Math.min(120, Math.max(5, Number((await searchParams).m) || 20));
+  const sp = await searchParams;
+  const minutes = Math.min(120, Math.max(5, Number(sp.m) || 20));
+  const minCents = minPayoutCents() ?? 500, hours = holdHours() ?? 72;
+  const PAYOUT_MSG: Record<string, string> = {
+    settled: "Withdrawal sent (practice provider, no real money).",
+    failed: "The provider declined the withdrawal. Your balance is unchanged.",
+    pending_review: "Your withdrawal is being checked. Your money is held safely until it is resolved.",
+    new_account: `Withdrawals open ${hours} hours after you sign up. This protects everyone's earnings from fraud.`,
+    below_minimum: `The minimum withdrawal is ${money(minCents)}.`,
+    adult_unconfirmed: "Please confirm you are 18 or older to withdraw.",
+    no_profile: "Please sign in again to withdraw.",
+    try_again: "Something went wrong. If your balance went down, the withdrawal is being checked; otherwise please try again.",
+  };
+  const payoutKey = randomUUID();
   const session = buildSession(minutes, mockProvider().listInventory());
   const pace = session.plannedMinutes > 0 ? session.expectedCents / session.plannedMinutes : 0;
   const r = goal ? runway({ label: goal.label, targetCents: goal.target_cents, dueDate: goal.due_date ?? undefined }, Math.max(0, balance), pace) : null;
@@ -87,6 +102,14 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
           </li>
         ))}
       </ul>
+
+      <h2 style={{ fontSize: 28, marginTop: 40 }}>Withdraw</h2>
+      {sp.payout && PAYOUT_MSG[sp.payout] && <p role="status" className="card">{PAYOUT_MSG[sp.payout]}</p>}
+      <form method="post" action="/api/payout" className="card" style={{ marginTop: 12 }}>
+        <p style={{ margin: 0 }}>Available to withdraw: {money(Math.max(0, balance))}. Minimum {money(minCents)}. Withdrawals open {hours} hours after sign-up.</p>
+        <input type="hidden" name="key" value={payoutKey} />
+        <button type="submit" disabled={balance < minCents} style={{ marginTop: 12 }}>Withdraw {money(Math.max(0, balance))}</button>
+      </form>
 
       <h2 style={{ fontSize: 28, marginTop: 40 }}>Earnings</h2>
       {earnings.length === 0 ? <p style={{ color: "var(--ink-muted)" }}>Nothing yet.</p> : (

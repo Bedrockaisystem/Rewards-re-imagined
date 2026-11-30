@@ -27,7 +27,7 @@ export async function processPayout(db: PayoutDb, provider: PayoutProvider, user
   if (!(await db.beginSend(payoutId))) return { state: "pending_review", payoutId }; // a send was already started: do not repeat it
   let result;
   try { result = await provider.send({ payoutId, userId, amountCents }); }
-  catch { await db.markReview(payoutId); return { state: "pending_review", payoutId }; }
+  catch { await db.markReview(payoutId).catch(() => {}); return { state: "pending_review", payoutId }; }
   try {
     if (result.status === "sent") { await db.settle(payoutId, result.providerRef); return { state: "settled", payoutId }; }
     await db.fail(payoutId, result.reason, result.evidenceRef);
