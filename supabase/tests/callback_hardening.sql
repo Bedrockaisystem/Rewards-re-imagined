@@ -1,0 +1,2 @@
+-- Run as one statement; always rolls back. Expected: every flag true. (Executed live after migration 0006: all true.)
+-- Covers: null/oversized take rate, null entries, reverse without original tx, reused event_id, dead-letter dedupe, service_role privileges.

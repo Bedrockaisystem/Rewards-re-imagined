@@ -36,8 +36,8 @@ begin
   begin set local role service_role; insert into public.accounts(kind) values ('platform_budget'); r := r || 'direct_account_blocked=false; ';
   exception when others then r := r || 'direct_account_blocked=true; '; end;
   reset role;
-  begin set local role service_role; perform public.post_transaction('svc', 'x', jsonb_build_array(jsonb_build_object('account_id', a, 'amount_cents', 1), jsonb_build_object('account_id', b, 'amount_cents', -1))); r := r || 'service_role_can_post=true; ';
-  exception when others then r := r || 'service_role_can_post=false; '; end;
+  begin set local role service_role; perform public.post_transaction('svc', 'x', jsonb_build_array(jsonb_build_object('account_id', a, 'amount_cents', 1), jsonb_build_object('account_id', b, 'amount_cents', -1))); r := r || 'service_role_cannot_post_directly=false; ';
+  exception when others then r := r || 'service_role_cannot_post_directly=true; '; end;
   reset role;
   select count(*) into n from public.entries e where (select sum(amount_cents) from public.entries x where x.transaction_id = e.transaction_id) <> 0;
   r := r || 'all_balanced=' || (n = 0) || '; ';
