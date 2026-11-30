@@ -1,6 +1,8 @@
-# Design brief (DRAFT, needs Braxton's approval before the landing page is built)
+# Design brief (APPROVED direction B by Braxton, 2026-11-30)
 
-Status: draft. I did not browse the reference sites (recent.design, landdding.com, 60fps.design, fontinlogo.com, scrolltide.co) while writing this; the directions below come from the design doc and general practice. Treat the references as a next step once a direction is picked.
+Status: direction B (Night market) chosen by Braxton. Performance guard: keep the flair, cut cost. Hero shader renders at reduced resolution (DPR capped at 1.5, 30% fewer particles on weaker devices), pauses when off-screen or tab hidden, loads after first paint; CSS-only glow fallback and static poster are visually close to the shader so the page never looks degraded.
+
+Previous note: I did not browse the reference sites (recent.design, landdding.com, 60fps.design, fontinlogo.com, scrolltide.co) while writing this; the directions below come from the design doc and general practice. Treat the references as a next step once a direction is picked.
 
 ## What the page must say
 Get paid for surveys, without the grind. Tell me my time, my goal, my pay, honestly. One promise per section, in this order: goal-first, sessions, honest money, crowd, calm.

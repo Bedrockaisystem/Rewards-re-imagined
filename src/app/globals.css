@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+html { background: var(--bg); color: var(--ink); font-family: var(--font-body); }
+body { margin: 0; line-height: 1.55; }
+h1, h2, h3 { font-family: var(--font-display); text-transform: uppercase; letter-spacing: -0.01em; line-height: 0.95; margin: 0; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.glow { position: absolute; inset: 0; background:
+  radial-gradient(60% 50% at 70% 35%, rgba(255,180,84,.28), transparent 70%),
+  radial-gradient(40% 40% at 25% 70%, rgba(255,120,60,.16), transparent 70%); }
+.reveal { opacity: 1; transform: none; }
+.js-enhanced .reveal { opacity: 0; transform: translateY(24px); }
+.js-enhanced .reveal.in { opacity: 1; transform: none; transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .js-enhanced .reveal { opacity: 1; transform: none; }
+}
+.btn { white-space: nowrap; flex-shrink: 0; display: inline-flex; justify-content: center; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 700; border: 0; cursor: pointer; }
+.section { max-width: 1080px; margin: 0 auto; padding: 96px 20px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 24px; }
