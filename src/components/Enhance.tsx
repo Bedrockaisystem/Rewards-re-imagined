@@ -30,8 +30,8 @@ export default function Enhance() {
         if (host) import("./HeroShader").then(({ mountHero }) => cleanups.push(mountHero(host)));
       }
     };
-    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
-    if (idle) idle(start); else setTimeout(start, 200);
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(start, { timeout: 1500 }); else setTimeout(start, 200);
     return () => cleanups.forEach((c) => c());
   }, []);
   return null;
