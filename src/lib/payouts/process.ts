@@ -1,9 +1,13 @@
 import type { PayoutProvider } from "./provider";
 
+export type PayoutStatus = "requested" | "pending_review" | "settled" | "failed";
 export type PayoutDb = {
-  requestPayout(userId: string, amountCents: number, key: string, minCents: number): Promise<string>;
-  settle(payoutId: string): Promise<void>;
-  fail(payoutId: string, reason: string): Promise<void>;
+  requestPayout(userId: string, amountCents: number, key: string, minCents: number): Promise<{ id: string; status: PayoutStatus }>;
+  /** True exactly once per payout. Only the caller that gets true may ask the provider to send. */
+  beginSend(payoutId: string): Promise<boolean>;
+  markReview(payoutId: string): Promise<void>;
+  settle(payoutId: string, providerRef: string): Promise<void>;
+  fail(payoutId: string, reason: string, evidenceRef: string): Promise<void>;
 };
 export type PayoutOutcome =
   | { state: "settled"; payoutId: string }
@@ -11,16 +15,20 @@ export type PayoutOutcome =
   | { state: "pending_review"; payoutId: string };
 
 /**
- * Request, send, then settle or fail. Safe to call again with the same key: the SQL functions are idempotent
- * (replayed request returns the same payout, repeated settle/fail are no-ops) and the provider dedupes on payoutId.
- * An unknown provider outcome is never refunded; it stays open for reconciliation.
+ * Request, send at most once, then settle or fail. Replays return the stored state and never contact the provider again,
+ * so a retry long after the provider forgot its idempotency key cannot pay twice. An unknown provider outcome is never
+ * refunded: it is flagged for review and needs evidence (see fail_payout_v2) to release.
  */
 export async function processPayout(db: PayoutDb, provider: PayoutProvider, userId: string, amountCents: number, key: string, minCents: number): Promise<PayoutOutcome> {
-  const payoutId = await db.requestPayout(userId, amountCents, key, minCents);
+  const { id: payoutId, status } = await db.requestPayout(userId, amountCents, key, minCents);
+  if (status === "settled") return { state: "settled", payoutId };
+  if (status === "failed") return { state: "failed", payoutId, reason: "already_failed" };
+  if (status === "pending_review") return { state: "pending_review", payoutId };
+  if (!(await db.beginSend(payoutId))) return { state: "pending_review", payoutId }; // a send was already started: do not repeat it
   let result;
   try { result = await provider.send({ payoutId, userId, amountCents }); }
-  catch { return { state: "pending_review", payoutId }; }
-  if (result.status === "sent") { await db.settle(payoutId); return { state: "settled", payoutId }; }
-  await db.fail(payoutId, result.reason);
+  catch { await db.markReview(payoutId); return { state: "pending_review", payoutId }; }
+  if (result.status === "sent") { await db.settle(payoutId, result.providerRef); return { state: "settled", payoutId }; }
+  await db.fail(payoutId, result.reason, result.evidenceRef);
   return { state: "failed", payoutId, reason: result.reason };
 }
