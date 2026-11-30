@@ -15,4 +15,14 @@ jobs:
         run: |
           sleep 60
           npx -y @lhci/cli@0.14 collect --url=https://rewards-reimagined.netlify.app --numberOfRuns=3 --settings.formFactor=mobile
+          node -e '
+            const fs=require("fs");const rs=fs.readdirSync(".lighthouseci").filter(f=>/^lhr-.*\.json$/.test(f)).map(f=>JSON.parse(fs.readFileSync(".lighthouseci/"+f)));
+            const med=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)];
+            const m=(id)=>med(rs.map(r=>r.audits[id].numericValue));
+            const c=(id)=>Math.round(med(rs.map(r=>r.categories[id].score))*100);
+            console.log("LIGHTHOUSE mobile median of "+rs.length+" runs");
+            console.log("  performance "+c("performance")+"  accessibility "+c("accessibility")+"  best-practices "+c("best-practices")+"  seo "+c("seo"));
+            console.log("  FCP "+Math.round(m("first-contentful-paint"))+" ms  LCP "+Math.round(m("largest-contentful-paint"))+" ms  TBT "+Math.round(m("total-blocking-time"))+" ms  CLS "+m("cumulative-layout-shift").toFixed(3)+"  SI "+Math.round(m("speed-index"))+" ms");
+            console.log("  JS transfer "+Math.round(med(rs.map(r=>r.audits["network-requests"].details.items.filter(i=>i.resourceType==="Script").reduce((n,i)=>n+i.transferSize,0)))/1024)+" KB");
+          ' | tee "$GITHUB_STEP_SUMMARY"
           npx -y @lhci/cli@0.14 assert --assertions.largest-contentful-paint="error;maxNumericValue=2500" --assertions.cumulative-layout-shift="error;maxNumericValue=0.1" --assertions.categories:accessibility="error;minScore=0.95" --assertions.categories:performance="warn;minScore=0.85"
