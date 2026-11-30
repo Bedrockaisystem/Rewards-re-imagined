@@ -2,13 +2,14 @@ export type Entry = { accountId: string; amountCents: number };
 export type EarningStatus = "pending" | "confirmed" | "paid" | "reversed";
 export type ReasonCode =
   | "awaiting_provider" | "provider_confirmed" | "paid_out"
-  | "reversed_by_provider" | "reversed_fraud_check" | "reversed_duplicate";
+  | "reversed_by_provider" | "provider_reversed" | "reversed_fraud_check" | "reversed_duplicate";
 
 export const REASON_TEXT: Record<ReasonCode, string> = {
   awaiting_provider: "The survey company has not confirmed this yet. This usually takes a few days.",
   provider_confirmed: "The survey company confirmed this. It is yours to withdraw.",
   paid_out: "This was paid out to you.",
   reversed_by_provider: "The survey company took this back. They did not say why.",
+  provider_reversed: "The survey company took this back. They did not say why.",
   reversed_fraud_check: "The survey company's quality check rejected this response.",
   reversed_duplicate: "This was counted twice, so one copy was removed.",
 };
