@@ -23,6 +23,18 @@ describe("validateTransaction", () => {
   });
 });
 
+describe("large amounts", () => {
+  it("catches imbalance that floating point would hide, and rejects oversized entries", () => {
+    const M = Number.MAX_SAFE_INTEGER;
+    expect(validateTransaction([{ accountId: "a", amountCents: M }, { accountId: "b", amountCents: 2 }, { accountId: "c", amountCents: -M }, { accountId: "d", amountCents: -1 }]).ok).toBe(false);
+    expect(validateTransaction([{ accountId: "a", amountCents: 2e12 }, { accountId: "b", amountCents: -2e12 }])).toEqual({ ok: false, error: "amount_too_large" });
+  });
+  it("splitTake stays exact at the cap", () => {
+    const { userCents, platformCents } = splitTake(1_000_000_000_000, 3333);
+    expect(userCents + platformCents).toBe(1_000_000_000_000);
+  });
+});
+
 describe("splitTake", () => {
   it("never creates or loses a cent", () => {
     for (let g = 0; g < 2000; g++) for (const bps of [0, 1, 1000, 1500, 3333, 10000]) {
@@ -58,13 +70,19 @@ describe("applyEvent", () => {
     expect(paid.status).toBe("paid");
     expect(applyEvent(paid, r).status).toBe("reversed");
   });
+  it("a second reversal does not change status or reason", () => {
+    const first = applyEvent(initialEarning(), r);
+    const second = applyEvent(first, { eventId: "e9", type: "reversed", reason: "reversed_duplicate" });
+    expect(second.status).toBe("reversed");
+    expect(second.reason).toBe("reversed_fraud_check");
+  });
   it("late confirmation never resurrects a reversal", () => {
     expect(applyEvent(applyEvent(initialEarning(), r), { eventId: "e3", type: "confirmed" }).status).toBe("reversed");
   });
 });
 
 describe("verifySignature", () => {
-  const body = '{"a":1}', secret = "s3cret", now = 1_700_000_000;
+  const body = '{"a":1}', secret = "s".repeat(32), now = 1_700_000_000;
   it("accepts a valid signature", () => expect(verifySignature(body, sign(body, secret, now), secret, now, now)).toBe(true));
   it("rejects wrong secret, tampered body, stale and future timestamps, garbage", () => {
     expect(verifySignature(body, sign(body, "other", now), secret, now, now)).toBe(false);
@@ -74,5 +92,16 @@ describe("verifySignature", () => {
     expect(verifySignature(body, "zz", secret, now, now)).toBe(false);
     expect(verifySignature(body, "", secret, now, now)).toBe(false);
     expect(verifySignature(body, sign(body, secret, now), secret, NaN, now)).toBe(false);
+  });
+  it("rejects non-canonical signatures: trailing junk, odd digit, uppercase is fine", () => {
+    const good = sign(body, secret, now);
+    expect(verifySignature(body, good + "zz", secret, now, now)).toBe(false);
+    expect(verifySignature(body, good + "a", secret, now, now)).toBe(false);
+    expect(verifySignature(body, good.toUpperCase(), secret, now, now)).toBe(true);
+  });
+  it("rejects short or empty secrets, and millisecond timestamps", () => {
+    expect(verifySignature(body, sign(body, "", now), "", now, now)).toBe(false);
+    expect(verifySignature(body, sign(body, "short", now), "short", now, now)).toBe(false);
+    expect(verifySignature(body, sign(body, secret, now * 1000), secret, now * 1000, now)).toBe(false);
   });
 });

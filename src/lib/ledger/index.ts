@@ -13,15 +13,18 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   reversed_duplicate: "This was counted twice, so one copy was removed.",
 };
 
-/** Integer cents only; a transaction is valid when it has 2+ entries, each non-zero, summing to exactly zero. */
+export const MAX_ENTRY_CENTS = 1_000_000_000_000; // $10 billion; keeps every sum exact
+
+/** Integer cents only; a transaction is valid when it has 2+ entries, each non-zero and bounded, summing to exactly zero (checked in BigInt). */
 export function validateTransaction(entries: Entry[]): { ok: true } | { ok: false; error: string } {
   if (entries.length < 2) return { ok: false, error: "needs_two_entries" };
   for (const e of entries) {
     if (!Number.isSafeInteger(e.amountCents)) return { ok: false, error: "non_integer_amount" };
     if (e.amountCents === 0) return { ok: false, error: "zero_amount" };
+    if (Math.abs(e.amountCents) > MAX_ENTRY_CENTS) return { ok: false, error: "amount_too_large" };
   }
-  const sum = entries.reduce((n, e) => n + e.amountCents, 0);
-  return sum === 0 ? { ok: true } : { ok: false, error: "unbalanced" };
+  const sum = entries.reduce((n, e) => n + BigInt(e.amountCents), 0n);
+  return sum === 0n ? { ok: true } : { ok: false, error: "unbalanced" };
 }
 
 export function balanceOf(entries: Entry[], accountId: string): number {
@@ -32,7 +35,8 @@ export function balanceOf(entries: Entry[], accountId: string): number {
 export function splitTake(grossCents: number, takeBps: number): { userCents: number; platformCents: number } {
   if (!Number.isSafeInteger(grossCents) || grossCents < 0) throw new RangeError("grossCents");
   if (!Number.isInteger(takeBps) || takeBps < 0 || takeBps > 10000) throw new RangeError("takeBps");
-  const platformCents = Math.floor((grossCents * takeBps) / 10000);
+  if (grossCents > MAX_ENTRY_CENTS) throw new RangeError("grossCents");
+  const platformCents = Number((BigInt(grossCents) * BigInt(takeBps)) / 10000n);
   return { userCents: grossCents - platformCents, platformCents };
 }
 
@@ -45,10 +49,13 @@ export const initialEarning = (): EarningState => ({ status: "pending", reason: 
  * Pure reducer. Idempotent (same eventId ignored) and order-insensitive:
  * "reversed" is absorbing, "confirmed" never overrides reversed or paid.
  * Paid-then-reversed is reported as reversed so the caller can book the clawback.
+ * A second reversal never changes status or reason. Callers must key the clawback ledger post by
+ * `reverse:${earningId}` (not by eventId) and lock the earning row (SELECT ... FOR UPDATE) while applying.
  */
 export function applyEvent(s: EarningState, ev: ProviderEvent): EarningState {
   if (s.seen.includes(ev.eventId)) return s;
   const seen = [...s.seen, ev.eventId];
+  if (s.status === "reversed") return { ...s, seen };
   if (ev.type === "reversed") return { status: "reversed", reason: ev.reason ?? "reversed_by_provider", seen };
   if (s.status === "pending") return { status: "confirmed", reason: "provider_confirmed", seen };
   return { ...s, seen };
