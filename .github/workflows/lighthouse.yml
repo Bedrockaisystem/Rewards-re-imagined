@@ -1,0 +1,18 @@
+name: lighthouse
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "0 14 * * 1" }]
+  push:
+    branches: [Main]
+jobs:
+  lh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Lighthouse mobile (4G, mid-range CPU throttle)
+        run: |
+          sleep 60
+          npx -y @lhci/cli@0.14 collect --url=https://rewards-reimagined.netlify.app --numberOfRuns=3 --settings.formFactor=mobile
+          npx -y @lhci/cli@0.14 assert --assertions.largest-contentful-paint="error;maxNumericValue=2500" --assertions.cumulative-layout-shift="error;maxNumericValue=0.1" --assertions.categories:accessibility="error;minScore=0.95" --assertions.categories:performance="warn;minScore=0.85"
