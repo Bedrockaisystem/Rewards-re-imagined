@@ -28,7 +28,15 @@ export async function processPayout(db: PayoutDb, provider: PayoutProvider, user
   let result;
   try { result = await provider.send({ payoutId, userId, amountCents }); }
   catch { await db.markReview(payoutId); return { state: "pending_review", payoutId }; }
-  if (result.status === "sent") { await db.settle(payoutId, result.providerRef); return { state: "settled", payoutId }; }
-  await db.fail(payoutId, result.reason, result.evidenceRef);
-  return { state: "failed", payoutId, reason: result.reason };
+  try {
+    if (result.status === "sent") { await db.settle(payoutId, result.providerRef); return { state: "settled", payoutId }; }
+    await db.fail(payoutId, result.reason, result.evidenceRef);
+    return { state: "failed", payoutId, reason: result.reason };
+  } catch (err) {
+    // The provider already answered but we could not record it. Money is safe in clearing; make the row visible at once
+    // and keep the provider's reference in the log so a person can finish the job.
+    console.error("payout_record_failed", { payoutId, result, err: String(err) });
+    await db.markReview(payoutId).catch(() => {});
+    return { state: "pending_review", payoutId };
+  }
 }

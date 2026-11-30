@@ -49,6 +49,9 @@ begin
   perform public.ingest_callback('mock','pe3', jsonb_build_object('type','reverse','provider_ref','pr1','user_id',u,'amount_cents',1000), 1000);
   select balance_cents into ub from public.account_balances where account_id = public.get_or_create_account('user', u);
   r := r || 'reversal_after_payout_goes_negative=' || (ub = -900) || '; ';
+  r := r || 'evidence_and_provider_ref_both_kept=' || ((select evidence_ref = 'prov-decline-9' and provider_ref = 'prov-late-9' from public.payouts where id = p2)) || '; ';
+  r := r || 'attention_view_has_late_settled=' || (exists (select 1 from public.payouts_needing_attention where id = p2)) || '; ';
+  r := r || 'negative_balances_has_user=' || (exists (select 1 from public.negative_balances where user_id = u and balance_cents = -900)) || '; ';
   begin set local role service_role; perform public.request_payout_v2(u2, 100, 'k6', 100); r := r || 'service_role_can_request=true; ';
   exception when others then r := r || 'service_role_can_request=false; '; end; reset role;
   begin set local role service_role; perform public.request_payout(u2, 100, 'old', 100); r := r || 'v1_blocked=false; ';

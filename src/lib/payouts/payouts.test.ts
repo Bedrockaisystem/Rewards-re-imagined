@@ -43,6 +43,12 @@ describe("processPayout", () => {
     expect(await processPayout(db, c.p, "u", 500, "k", 100)).toMatchObject({ state: "pending_review" });
     expect(c.n()).toBe(0);
   });
+  it("flags for review when recording the provider's answer fails, and never throws away the outcome silently", async () => {
+    const { db, log } = fakeDb();
+    db.settle = async () => { throw new Error("db down"); };
+    expect(await processPayout(db, mockPayoutProvider, "u", 500, "k", 100)).toEqual({ state: "pending_review", payoutId: "p1" });
+    expect(log).toContain("review");
+  });
   it("does not send anything when the request is refused", async () => {
     const c = counting();
     const db: PayoutDb = { requestPayout: async () => { throw new Error("insufficient balance"); }, beginSend: async () => true, markReview: async () => {}, settle: async () => {}, fail: async () => {} };
